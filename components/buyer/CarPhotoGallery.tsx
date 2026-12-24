@@ -43,7 +43,6 @@ export function CarPhotoGallery({
       if (track) {
         track.scrollTo({
           left: clamped * track.clientWidth,
-          behavior: 'smooth',
         });
       }
     },
@@ -88,7 +87,7 @@ export function CarPhotoGallery({
           ref={trackRef}
           onScroll={handleTrackScroll}
           data-testid="car-gallery-track"
-          className="flex overflow-x-auto snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex overflow-x-auto snap-x snap-mandatory motion-safe:scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {photos.map((photo, idx) => (
             <button

@@ -321,12 +321,7 @@ export async function queryBrowseCars(
     };
   } catch (error) {
     console.error('Database query failed in queryBrowseCars:', error);
-    return {
-      items: [],
-      totalCount: 0,
-      hasMore: false,
-      modelPriceRange: null,
-    };
+    throw new Error('Inventory is temporarily unavailable.', { cause: error });
   }
 }
 
@@ -389,15 +384,7 @@ export async function getBrowseFilterFacets(): Promise<BrowseFacets> {
     };
   } catch (error) {
     console.error('Database query failed in getBrowseFilterFacets:', error);
-    return {
-      makes: [],
-      modelsByMake: {},
-      allModels: [],
-      fuels: [],
-      transmissions: [],
-      areas: [],
-      dealers: [],
-    };
+    throw new Error('Inventory is temporarily unavailable.', { cause: error });
   }
 }
 
@@ -547,12 +534,6 @@ export async function getHomePageData(): Promise<{
     };
   } catch (error) {
     console.error('Database query failed in getHomePageData:', error);
-    return {
-      totalActiveCars: 0,
-      totalDealerCount: 0,
-      suggestions: [],
-      mostViewedCars: [],
-      topDealers: [],
-    };
+    throw new Error('Inventory is temporarily unavailable.', { cause: error });
   }
 }

@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 2. Per-IP in-memory rate limit (IP is never persisted anywhere)
-    const ipLimit = getTrackIpLimiter().check(getClientIp(request));
+    const ipLimit = await getTrackIpLimiter().check(getClientIp(request));
     if (!ipLimit.allowed) {
       return NextResponse.json(
         { ok: false, error: 'Too many events' },
@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 4. Per-visitor rate limit
-    const visitorLimit = getTrackVisitorLimiter().check(visitorId);
+    const visitorLimit = await getTrackVisitorLimiter().check(visitorId);
     if (!visitorLimit.allowed) {
       return NextResponse.json(
         { ok: false, error: 'Too many events' },

@@ -6,6 +6,7 @@ import {
   getNextOnboardingStep,
   getPrevOnboardingStep,
   isOnboardingStepValid,
+  isOnboardingDraft,
   type OnboardingFlowValidationInput,
 } from './dealer-onboarding-flow';
 import { evaluateDealerProfileCompleteness } from './dealer-profile';
@@ -109,4 +110,14 @@ test('buildOnboardingAnswerChips builds chips for answered prior steps and hides
     areaChips.map((c) => c.id),
     ['name', 'slug', 'contact_name', 'phone', 'address', 'map']
   );
+});
+
+test('drafts allow unfinished answers but require a known step and safe logo', () => {
+  const { slugAvailable: _, ...answers } = createValidOnboardingInput();
+  const draft = { ...answers, phone: '98', step: 'phone', returnToStep: 'review',
+    slugEditedManually: true, logoDataUrl: null };
+  assert.ok(isOnboardingDraft(draft));
+  assert.ok(!isOnboardingDraft({ ...draft, step: 'unknown' }));
+  assert.ok(!isOnboardingDraft({ ...draft, logoDataUrl: 'data:text/html;base64,AAAA' }));
+  assert.ok(!isOnboardingDraft({ ...draft, phone: 98 }));
 });

@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const limit = getPlateScanLimiter().check(dealer.id);
+    const limit = await getPlateScanLimiter().check(dealer.id);
     if (!limit.allowed) {
       return NextResponse.json(
         { error: SCAN_FAILURE_MESSAGE },

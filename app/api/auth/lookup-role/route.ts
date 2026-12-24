@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     }
 
     const clientIp = getClientIp(request);
-    const limit = getRoleLookupIpLimiter().check(`role_lookup:${clientIp}`);
+    const limit = await getRoleLookupIpLimiter().check(`role_lookup:${clientIp}`);
     if (!limit.allowed) {
       return NextResponse.json(
         {

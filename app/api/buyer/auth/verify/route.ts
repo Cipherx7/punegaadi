@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     }
 
     const clientIp = getClientIp(request);
-    const verifyLimit = getLoginVerifyLimiter().check(`buyer_otp:${clientIp}`);
+    const verifyLimit = await getLoginVerifyLimiter().check(`buyer_otp:${clientIp}`);
     if (!verifyLimit.allowed) {
       return NextResponse.json(
         {

@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { NextRequest } from 'next/server';
 
 export interface RateLimitResult {
@@ -67,104 +68,28 @@ export function createRateLimiter(options: {
   };
 }
 
-const globalForRateLimits = globalThis as typeof globalThis & {
-  __pgLoginRequestIpLimiter?: RateLimiter;
-  __pgLoginRequestIdLimiter?: RateLimiter;
-  __pgLoginVerifyLimiter?: RateLimiter;
-  __pgRoleLookupIpLimiter?: RateLimiter;
-  __pgVehicleLookupLimiter?: RateLimiter;
-  __pgPlateScanLimiter?: RateLimiter;
-  __pgTrackVisitorLimiter?: RateLimiter;
-  __pgTrackIpLimiter?: RateLimiter;
-};
-
-export function getLoginRequestIpLimiter(): RateLimiter {
-  if (!globalForRateLimits.__pgLoginRequestIpLimiter) {
-    globalForRateLimits.__pgLoginRequestIpLimiter = createRateLimiter({
-      windowMs: 10 * 60 * 1000,
-      maxRequests: 8,
-    });
-  }
-  return globalForRateLimits.__pgLoginRequestIpLimiter;
+// Lazy import keeps the pure in-memory helper usable by unit tests.
+function sharedLimiter(namespace: string, windowMs: number, maxRequests: number) {
+  return {
+    async check(key: string): Promise<RateLimitResult> {
+      const { databaseRateLimiter } = await import('./rate-limit-store');
+      return databaseRateLimiter(namespace, windowMs, maxRequests).check(key);
+    },
+  };
 }
 
-export function getLoginRequestIdentifierLimiter(): RateLimiter {
-  if (!globalForRateLimits.__pgLoginRequestIdLimiter) {
-    globalForRateLimits.__pgLoginRequestIdLimiter = createRateLimiter({
-      windowMs: 10 * 60 * 1000,
-      maxRequests: 5,
-    });
-  }
-  return globalForRateLimits.__pgLoginRequestIdLimiter;
-}
+export const getLoginRequestIpLimiter = () => sharedLimiter('login-ip', 600_000, 8);
+export const getLoginRequestIdentifierLimiter = () => sharedLimiter('login-id', 600_000, 5);
+export const getLoginVerifyLimiter = () => sharedLimiter('login-verify', 600_000, 15);
+export const getRoleLookupIpLimiter = () => sharedLimiter('role-lookup', 600_000, 20);
+export const getVehicleLookupLimiter = () => sharedLimiter('vehicle-lookup', 300_000, 25);
+export const getPlateScanLimiter = () => sharedLimiter('plate-scan', 3_600_000, 20);
+export const getTrackVisitorLimiter = () => sharedLimiter('track-visitor', 60_000, 60);
+export const getTrackIpLimiter = () => sharedLimiter('track-ip', 60_000, 120);
 
-export function getLoginVerifyLimiter(): RateLimiter {
-  if (!globalForRateLimits.__pgLoginVerifyLimiter) {
-    globalForRateLimits.__pgLoginVerifyLimiter = createRateLimiter({
-      windowMs: 10 * 60 * 1000,
-      maxRequests: 15,
-    });
-  }
-  return globalForRateLimits.__pgLoginVerifyLimiter;
-}
-
-export function getRoleLookupIpLimiter(): RateLimiter {
-  if (!globalForRateLimits.__pgRoleLookupIpLimiter) {
-    globalForRateLimits.__pgRoleLookupIpLimiter = createRateLimiter({
-      windowMs: 10 * 60 * 1000,
-      maxRequests: 20,
-    });
-  }
-  return globalForRateLimits.__pgRoleLookupIpLimiter;
-}
-
-export function getVehicleLookupLimiter(): RateLimiter {
-  if (!globalForRateLimits.__pgVehicleLookupLimiter) {
-    globalForRateLimits.__pgVehicleLookupLimiter = createRateLimiter({
-      windowMs: 5 * 60 * 1000,
-      maxRequests: 25,
-    });
-  }
-  return globalForRateLimits.__pgVehicleLookupLimiter;
-}
-
-export function getPlateScanLimiter(): RateLimiter {
-  if (!globalForRateLimits.__pgPlateScanLimiter) {
-    globalForRateLimits.__pgPlateScanLimiter = createRateLimiter({
-      windowMs: 60 * 60 * 1000,
-      maxRequests: 20,
-    });
-  }
-  return globalForRateLimits.__pgPlateScanLimiter;
-}
-
-export function getTrackVisitorLimiter(): RateLimiter {
-  if (!globalForRateLimits.__pgTrackVisitorLimiter) {
-    globalForRateLimits.__pgTrackVisitorLimiter = createRateLimiter({
-      windowMs: 60 * 1000,
-      maxRequests: 60,
-    });
-  }
-  return globalForRateLimits.__pgTrackVisitorLimiter;
-}
-
-export function getTrackIpLimiter(): RateLimiter {
-  if (!globalForRateLimits.__pgTrackIpLimiter) {
-    globalForRateLimits.__pgTrackIpLimiter = createRateLimiter({
-      windowMs: 60 * 1000,
-      maxRequests: 120,
-    });
-  }
-  return globalForRateLimits.__pgTrackIpLimiter;
-}
-
-export function getClientIp(request: NextRequest): string {
-  const forwarded = request.headers.get('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
-  return '127.0.0.1';
+export function getClientIp(request: Pick<NextRequest, 'headers'>): string {
+  // Enable only when the trusted ingress overwrites this header and direct access is blocked.
+  const header = process.env.TRUSTED_CLIENT_IP_HEADER?.trim();
+  const value = header ? request.headers.get(header)?.trim() : undefined;
+  return value && isIP(value) ? value : 'unknown';
 }

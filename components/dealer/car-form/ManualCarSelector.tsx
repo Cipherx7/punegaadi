@@ -93,7 +93,7 @@ export function ManualCarSelector({
   function selectYear(yearVal: string) {
     const clean = yearVal.trim();
     const num = Number(clean);
-    if (!Number.isFinite(num) || num < 1950 || num > 2030) return;
+    if (!Number.isFinite(num) || num < 1990 || num > new Date().getFullYear() + 1) return;
     onChange({ year: String(Math.round(num)) });
     setCustomYear(String(Math.round(num)));
     setShowAllModelsForBrand(false);
@@ -383,8 +383,8 @@ export function ManualCarSelector({
               id="manual-custom-year"
               type="number"
               inputMode="numeric"
-              min={1950}
-              max={2030}
+              min={1990}
+              max={new Date().getFullYear() + 1}
               placeholder="Earlier year (e.g. 1988)"
               value={customYear}
               onChange={(e) => setCustomYear(e.target.value)}

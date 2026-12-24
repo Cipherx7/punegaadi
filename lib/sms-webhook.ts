@@ -80,6 +80,7 @@ export async function postOtpToSmsWebhook(input: {
   try {
     const res = await fetch(webhookUrl.toString(), {
       method: 'POST',
+      redirect: 'error',
       headers,
       body: JSON.stringify(payload),
       signal: controller.signal,
@@ -97,5 +98,39 @@ export async function postOtpToSmsWebhook(input: {
     return { configured: true, ok: false };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+export async function postMagicLinkEmail(input: {
+  role: 'dealer' | 'admin';
+  email: string;
+  magicPath: string;
+  expiresInSeconds: number;
+}): Promise<{ configured: boolean; ok: boolean }> {
+  const webhook = parseSafeWebhookUrl(process.env.EMAIL_WEBHOOK_URL);
+  if (!webhook) return { configured: false, ok: false };
+  const origin = parseSafeWebhookUrl(process.env.APP_URL);
+  if (!origin || (process.env.NODE_ENV === 'production' && origin.protocol !== 'https:')) {
+    return { configured: true, ok: false };
+  }
+  try {
+    const secret = process.env.EMAIL_WEBHOOK_SECRET?.trim();
+    const response = await fetch(webhook, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
+      },
+      body: JSON.stringify({
+        event: `${input.role}.magic_link`, email: input.email,
+        link: new URL(input.magicPath, origin.origin).href,
+        expires_in_seconds: input.expiresInSeconds,
+      }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(6000),
+    });
+    return { configured: true, ok: response.ok };
+  } catch {
+    return { configured: true, ok: false };
   }
 }

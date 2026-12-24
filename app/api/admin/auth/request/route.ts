@@ -7,7 +7,7 @@ import {
   isAdminAuthConfigured,
   isAllowlistedAdminIdentifier,
 } from '@/lib/admin-verification';
-import { parseSafeWebhookUrl, postOtpToSmsWebhook } from '@/lib/sms-webhook';
+import { postMagicLinkEmail, postOtpToSmsWebhook } from '@/lib/sms-webhook';
 import {
   getClientIp,
   getLoginRequestIdentifierLimiter,
@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
     }
 
     const clientIp = getClientIp(request);
-    const ipLimit = getLoginRequestIpLimiter().check(
+    const ipLimit = await getLoginRequestIpLimiter().check(
       `admin:${clientIp}:${channel}`
     );
     if (!ipLimit.allowed) {
@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
       }
 
       const identifier = allowCheck.normalized;
-      const idLimit = getLoginRequestIdentifierLimiter().check(
+      const idLimit = await getLoginRequestIdentifierLimiter().check(
         `admin_phone:${identifier}`
       );
       if (!idLimit.allowed) {
@@ -165,7 +165,7 @@ export async function POST(request: NextRequest) {
     }
 
     const identifier = allowCheck.normalized;
-    const idLimit = getLoginRequestIdentifierLimiter().check(
+    const idLimit = await getLoginRequestIdentifierLimiter().check(
       `admin_email:${identifier}`
     );
     if (!idLimit.allowed) {
@@ -198,34 +198,15 @@ export async function POST(request: NextRequest) {
       challenge.id
     )}&token=${encodeURIComponent(magicToken)}`;
 
-    const emailWebhookUrl = parseSafeWebhookUrl(process.env.EMAIL_WEBHOOK_URL);
-    const hasExternalEmail = Boolean(emailWebhookUrl);
+    const delivery = await postMagicLinkEmail({
+      role: 'admin', email: identifier, magicPath,
+      expiresInSeconds: Math.round(CHALLENGE_TTL_MS / 1000),
+    });
     const allowTestOtp = isTestOtpBypassAllowed();
-
-    if (emailWebhookUrl) {
-      const origin = process.env.APP_URL?.trim() || request.nextUrl.origin;
-      const fullLink = `${origin.replace(/\/+$/, '')}${magicPath}`;
-      try {
-        await fetch(emailWebhookUrl.toString(), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            event: 'admin.magic_link',
-            email: identifier,
-            link: fullLink,
-            expires_in_seconds: Math.round(CHALLENGE_TTL_MS / 1000),
-          }),
-          signal: AbortSignal.timeout(6000),
-        });
-      } catch (err) {
-        console.error('Admin email webhook POST failed:', err);
-      }
-    }
-
-    if (!hasExternalEmail && !allowTestOtp) {
+    if (!delivery.ok && (delivery.configured || !allowTestOtp)) {
       return NextResponse.json(
-        { error: 'Email sign-in link delivery is not configured yet.' },
-        { status: 503, headers: { 'Cache-Control': 'no-store' } }
+        { error: delivery.configured ? 'Could not deliver sign-in email. Please try again.' : 'Email sign-in delivery is not configured.' },
+        { status: delivery.configured ? 502 : 503, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
@@ -236,7 +217,7 @@ export async function POST(request: NextRequest) {
         channel: 'email',
         identifier,
         previewMagicPath:
-          allowTestOtp && !hasExternalEmail ? magicPath : undefined,
+          allowTestOtp && !delivery.configured ? magicPath : undefined,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );

@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
   }
 
   const clientIp = getClientIp(request);
-  const lookupLimit = getVehicleLookupLimiter().check(
+  const lookupLimit = await getVehicleLookupLimiter().check(
     `${session.userId}:${clientIp}`
   );
   if (!lookupLimit.allowed) {

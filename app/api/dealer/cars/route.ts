@@ -5,6 +5,7 @@ import { carPhotos, cars } from '@/src/db/schema.ts';
 import { getDealerSession, verifyMutationOrigin } from '@/lib/session';
 import {
   getDealerByUserId,
+  ownsUploadedPhotos,
   getDealerCarsWithThumbnail,
 } from '@/lib/dealer-queries';
 import { computeDealerInventoryPortfolio } from '@/lib/dealer-utils';
@@ -99,6 +100,9 @@ export async function POST(request: NextRequest) {
     }
 
     const { photos, ...carValues } = parsed.data;
+    if (!(await ownsUploadedPhotos(dealer.id, photos))) {
+      return NextResponse.json({ error: 'One or more photos do not belong to this dealership.' }, { status: 400 });
+    }
 
     if (carValues.status === 'active') {
       if (!isDealerVerified(dealer)) {
@@ -173,28 +177,32 @@ export async function POST(request: NextRequest) {
       generateNewPublicId: () => candidatePublicId,
     });
 
-    const [created] = await db
-      .insert(cars)
-      .values({
-        dealerId: dealer.id,
-        ...carValues,
-        plateVisibility: urlState.plateVisibility,
-        showRegNumber: urlState.showRegNumber,
-        publicId: urlState.publicId,
-        publicSlug: urlState.publicSlug,
-      })
-      .returning();
+    const created = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(cars)
+        .values({
+          dealerId: dealer.id,
+          ...carValues,
+          plateVisibility: urlState.plateVisibility,
+          showRegNumber: urlState.showRegNumber,
+          publicId: urlState.publicId,
+          publicSlug: urlState.publicSlug,
+        })
+        .returning();
 
-    if (photos.length > 0) {
-      await db.insert(carPhotos).values(
-        photos.map((photo, index) => ({
-          carId: created.id,
-          url: photo.url,
-          kind: photo.kind,
-          position: index,
-        }))
-      );
-    }
+      if (photos.length > 0) {
+        await tx.insert(carPhotos).values(
+          photos.map((photo, index) => ({
+            carId: created.id,
+            url: photo.url,
+            kind: photo.kind,
+            position: index,
+          }))
+        );
+      }
+
+      return created;
+    });
 
     revalidatePublicInventory({
       regNumber: created.regNumber,

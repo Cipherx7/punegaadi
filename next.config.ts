@@ -14,6 +14,7 @@ export default function createNextConfig(phase: string): NextConfig {
     // Allow access to remote image placeholder.
     images: {
       formats: ['image/avif', 'image/webp'],
+      minimumCacheTTL: 0,
       localPatterns: [
         {
           pathname: '/api/photos/**',

@@ -116,7 +116,7 @@ export interface CarFormInput {
 
 export function isValidPhotoUrl(url: string): boolean {
   if (!url || typeof url !== 'string') return false;
-  if (/^\/api\/photos\/[0-9a-f-]{36}$/i.test(url)) return true;
+  if (/^\/api\/photos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(url)) return true;
   try {
     const parsed = new URL(url);
     return parsed.protocol === 'https:';
@@ -150,7 +150,7 @@ export function getPublishBlockers(input: {
   if (!input.model.trim()) {
     issues.push('Car model');
   }
-  if (!Number.isInteger(input.year) || input.year < 1990 || input.year > 2030) {
+  if (!Number.isInteger(input.year) || input.year < 1990 || input.year > new Date().getFullYear() + 1) {
     issues.push('Valid manufacturing year');
   }
   if (!input.fuel.trim()) {
@@ -219,9 +219,14 @@ function cleanOptionalDate(value: unknown): string | null {
 }
 
 export function parseCarMutationPayload(
-  raw: Record<string, unknown>,
+  input: unknown,
   _sellerType: 'dealer' | 'individual' = 'dealer'
 ): { ok: true; data: CarFormInput } | { ok: false; error: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, error: 'Expected a car object.' };
+  }
+  const raw = input as Record<string, unknown>;
+
   const regRaw = typeof raw.regNumber === 'string' ? raw.regNumber : '';
   const regNumber = normalizeRegistrationNumber(regRaw);
   if (!isValidIndianRegistrationNumber(regNumber)) {

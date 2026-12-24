@@ -12,7 +12,7 @@ const UUID_REGEX =
 
 export async function GET(request: NextRequest) {
   const clientIp = getClientIp(request);
-  const verifyLimit = getLoginVerifyLimiter().check(`admin_magic:${clientIp}`);
+  const verifyLimit = await getLoginVerifyLimiter().check(`admin_magic:${clientIp}`);
   if (!verifyLimit.allowed) {
     return NextResponse.redirect(
       new URL('/admin/login?error=rate_limited', request.url)

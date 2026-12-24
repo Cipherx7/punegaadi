@@ -124,9 +124,13 @@ export function buildBrowseQueryString(
   if (filters.q) sp.set('q', filters.q);
   if (filters.budget) {
     sp.set('budget', filters.budget);
-  } else {
-    if (filters.minPrice != null) sp.set('minPrice', String(filters.minPrice));
-    if (filters.maxPrice != null) sp.set('maxPrice', String(filters.maxPrice));
+  }
+  const preset = filters.budget ? PRESET_MAP.get(filters.budget) : undefined;
+  if (filters.minPrice != null && filters.minPrice !== preset?.minPrice) {
+    sp.set('minPrice', String(filters.minPrice));
+  }
+  if (filters.maxPrice != null && filters.maxPrice !== preset?.maxPrice) {
+    sp.set('maxPrice', String(filters.maxPrice));
   }
   if (filters.body) sp.set('body', filters.body);
   if (filters.make) sp.set('make', filters.make);

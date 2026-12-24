@@ -20,6 +20,9 @@ export function getSessionSecret(): string {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
     return process.env.SESSION_SECRET;
   }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('SESSION_SECRET must be configured in production (at least 16 characters).');
+  }
   if (!globalThis.__pgSessionSecret) {
     globalThis.__pgSessionSecret = crypto.randomBytes(32).toString('hex');
   }
@@ -54,7 +57,8 @@ export function verifyChallengeSecret(
 const TEST_OTP_BYPASS_CODE = '000000';
 
 export function isTestOtpBypassAllowed(): boolean {
-  return process.env.ALLOW_TEST_OTP?.trim().toLowerCase() === 'true';
+  return process.env.NODE_ENV !== 'production' &&
+    process.env.ALLOW_TEST_OTP?.trim().toLowerCase() === 'true';
 }
 
 export function verifyOtpChallengeCode(
@@ -163,6 +167,11 @@ export function setDealerSessionCookie(
 }
 
 export function clearDealerSessionCookie(response: NextResponse): void {
+  // Phone sign-in over HTTP uses a separate, unpartitioned cookie.
+  response.headers.append(
+    'Set-Cookie',
+    `${DEALER_SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`
+  );
   response.headers.append(
     'Set-Cookie',
     `${DEALER_SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`

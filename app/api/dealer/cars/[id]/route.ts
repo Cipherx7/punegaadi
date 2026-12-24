@@ -7,6 +7,7 @@ import { getDealerSession, verifyMutationOrigin } from '@/lib/session';
 import {
   deleteOwnedCar,
   getDealerByUserId,
+  ownsUploadedPhotos,
   updateOwnedCar,
 } from '@/lib/dealer-queries';
 import { parseCarMutationPayload } from '@/lib/car-validation';
@@ -129,6 +130,9 @@ export async function PATCH(
     }
 
     const body = (await request.json()) as Record<string, unknown>;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: 'Expected a car object.' }, { status: 400 });
+    }
 
     // Full edit / publish update from Add/Edit Car flow
     if (body.fullUpdate === true) {
@@ -138,6 +142,9 @@ export async function PATCH(
       }
 
       const { photos, ...carValues } = parsed.data;
+      if (!(await ownsUploadedPhotos(dealer.id, photos))) {
+        return NextResponse.json({ error: 'One or more photos do not belong to this dealership.' }, { status: 400 });
+      }
 
       if (carValues.status === 'active') {
         if (!isDealerVerified(dealer)) {
@@ -218,43 +225,48 @@ export async function PATCH(
         generateNewPublicId: () => freshPublicId,
       });
 
-      const [updated] = await db
-        .update(cars)
-        .set({
-          ...carValues,
-          plateVisibility: urlState.plateVisibility,
-          showRegNumber: urlState.showRegNumber,
-          publicId: urlState.publicId,
-          publicSlug: urlState.publicSlug,
-          updatedAt: new Date(),
-        })
-        .where(ownedCarWhere(id, dealer.id))
-        .returning({
-          id: cars.id,
-          status: cars.status,
-          visibility: cars.visibility,
-          updatedAt: cars.updatedAt,
-          regNumber: cars.regNumber,
-          publicSlug: cars.publicSlug,
-          publicId: cars.publicId,
-          plateVisibility: cars.plateVisibility,
-          showRegNumber: cars.showRegNumber,
-        });
+      const updated = await db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(cars)
+          .set({
+            ...carValues,
+            plateVisibility: urlState.plateVisibility,
+            showRegNumber: urlState.showRegNumber,
+            publicId: urlState.publicId,
+            publicSlug: urlState.publicSlug,
+            updatedAt: new Date(),
+          })
+          .where(ownedCarWhere(id, dealer.id))
+          .returning({
+            id: cars.id,
+            status: cars.status,
+            visibility: cars.visibility,
+            updatedAt: cars.updatedAt,
+            regNumber: cars.regNumber,
+            publicSlug: cars.publicSlug,
+            publicId: cars.publicId,
+            plateVisibility: cars.plateVisibility,
+            showRegNumber: cars.showRegNumber,
+          });
 
+        if (!updated) return null;
+
+        await tx.delete(carPhotos).where(eq(carPhotos.carId, updated.id));
+        if (photos.length > 0) {
+          await tx.insert(carPhotos).values(
+            photos.map((photo, index) => ({
+              carId: updated.id,
+              url: photo.url,
+              kind: photo.kind,
+              position: index,
+            }))
+          );
+        }
+
+        return updated;
+      });
       if (!updated) {
         return NextResponse.json({ error: 'Car not found.' }, { status: 404 });
-      }
-
-      await db.delete(carPhotos).where(eq(carPhotos.carId, updated.id));
-      if (photos.length > 0) {
-        await db.insert(carPhotos).values(
-          photos.map((photo, index) => ({
-            carId: updated.id,
-            url: photo.url,
-            kind: photo.kind,
-            position: index,
-          }))
-        );
       }
 
       revalidatePublicInventory({
@@ -325,6 +337,19 @@ export async function PATCH(
             },
             { status: 400 }
           );
+        }
+      }
+      if (body.status === 'active') {
+        const [existing] = await db.select().from(cars)
+          .where(ownedCarWhere(id, dealer.id)).limit(1);
+        if (!existing) {
+          return NextResponse.json({ error: 'Car not found.' }, { status: 404 });
+        }
+        const photos = await db.select().from(carPhotos)
+          .where(eq(carPhotos.carId, id));
+        const parsed = parseCarMutationPayload({ ...existing, photos, status: 'active' });
+        if (!parsed.ok) {
+          return NextResponse.json({ error: parsed.error }, { status: 400 });
         }
       }
       patch.status = body.status;

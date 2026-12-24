@@ -609,7 +609,7 @@ export function StepRegistration({
                 type="number"
                 inputMode="numeric"
                 min={1990}
-                max={2030}
+                max={new Date().getFullYear() + 1}
                 placeholder="2021"
                 value={form.year}
                 onChange={(e) => onChange({ year: e.target.value })}

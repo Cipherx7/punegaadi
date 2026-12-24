@@ -1,5 +1,7 @@
 import {
   isValidSlug,
+  isSafeLogoUrl,
+  isValidLegalRegType,
   normalizeIndianPhone,
   normalizeIndianPincode,
   isValidRequiredMapUrl,
@@ -73,6 +75,29 @@ export interface OnboardingFlowValidationInput {
   mapUrl: string;
   legalRegType: LegalRegType;
   legalRegNumber: string;
+}
+
+export type OnboardingDraft = Omit<OnboardingFlowValidationInput, 'slugAvailable'> & {
+  step: OnboardingStepId;
+  returnToStep: OnboardingStepId | null;
+  slugEditedManually: boolean;
+  logoDataUrl: string | null;
+};
+
+export function isOnboardingDraft(value: unknown): value is OnboardingDraft {
+  if (!value || typeof value !== 'object') return false;
+  const draft = value as OnboardingDraft;
+  const fields = ['name', 'slug', 'contactName', 'phone', 'whatsappNumber', 'area',
+    'address', 'pincode', 'landmark', 'mapUrl', 'legalRegNumber'] as const;
+  return Object.keys(draft).length === fields.length + 6 &&
+    fields.every(key => typeof draft[key] === 'string' && draft[key].length <= 4096) &&
+    ONBOARDING_STEP_ORDER.includes(draft.step) &&
+    (draft.returnToStep === null || ONBOARDING_STEP_ORDER.includes(draft.returnToStep)) &&
+    typeof draft.slugEditedManually === 'boolean' &&
+    typeof draft.sameAsPhone === 'boolean' &&
+    isValidLegalRegType(draft.legalRegType) &&
+    (draft.logoDataUrl === null || (typeof draft.logoDataUrl === 'string' &&
+      draft.logoDataUrl.startsWith('data:image/') && isSafeLogoUrl(draft.logoDataUrl)));
 }
 
 export interface OnboardingAnswerChip {

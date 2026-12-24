@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -11,6 +11,64 @@ import {
 } from '@/lib/browse-filters';
 import type { CarBodyType } from '@/lib/car-validation';
 import type { HomeInventorySuggestion } from '@/lib/browse-queries';
+
+const questions = [
+  { lang: 'mr', text: 'कोणती गाडी हवी तुम्हाला?' },
+  { lang: 'en', text: 'Which car do you want?' },
+  { lang: 'hi', text: 'आपको कौन सी गाड़ी चाहिए?' },
+];
+
+function HeroQuestion() {
+  const [question, setQuestion] = useState(questions[0]);
+
+  useEffect(() => {
+    if (!Intl.Segmenter) return;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const letters = questions.map(({ lang, text }) =>
+      Array.from(new Intl.Segmenter(lang).segment(text), part => part.segment)
+    );
+    let timer: number;
+
+    function restart() {
+      window.clearTimeout(timer);
+      setQuestion(questions[0]);
+      if (motion.matches) return;
+      let index = 0;
+      let length = letters[0].length;
+      let deleting = true;
+
+      function tick() {
+        length += deleting ? -1 : 1;
+        if (length === 0) {
+          index = (index + 1) % questions.length;
+          deleting = false;
+        }
+        const full = length === letters[index].length;
+        if (full) deleting = true;
+        setQuestion({ lang: questions[index].lang, text: letters[index].slice(0, length).join('') });
+        timer = window.setTimeout(tick, full ? 2600 : deleting ? 50 : 95);
+      }
+      timer = window.setTimeout(tick, 2600);
+    }
+
+    restart();
+    motion.addEventListener('change', restart);
+    return () => {
+      window.clearTimeout(timer);
+      motion.removeEventListener('change', restart);
+    };
+  }, []);
+
+  return (
+    <span className="grid items-center">
+      <span className="sr-only" lang="mr">{questions[0].text}</span>
+      {questions.map(({ lang, text }) => (
+        <span key={lang} lang={lang} aria-hidden="true" className="invisible col-start-1 row-start-1">{text}</span>
+      ))}
+      <span lang={question.lang} aria-hidden="true" className="col-start-1 row-start-1">{question.text}</span>
+    </span>
+  );
+}
 
 const HERO_BUDGET_OPTIONS: ReadonlyArray<{
   id: '' | BudgetPreset['id'];
@@ -141,7 +199,7 @@ export function HomeHeroFinder({
             id="home-hero-heading"
             className="text-3xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight text-zinc-950 dark:text-zinc-50 leading-[1.15] text-balance [text-shadow:0_2px_18px_rgba(255,255,255,0.85)] dark:[text-shadow:0_2px_20px_rgba(0,0,0,0.85)]"
           >
-            कोणती गाडी हवी तुम्हाला?
+            <HeroQuestion />
           </h1>
           <p className="mt-2.5 sm:mt-3 text-base sm:text-xl font-medium text-zinc-900 dark:text-zinc-100 leading-snug text-balance [text-shadow:0_1px_12px_rgba(255,255,255,0.9)] dark:[text-shadow:0_1px_14px_rgba(0,0,0,0.85)]">
             Check live car availability before visiting a dealer in Pune.

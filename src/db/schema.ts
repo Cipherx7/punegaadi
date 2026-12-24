@@ -466,3 +466,14 @@ export type NewCarPhoto = typeof carPhotos.$inferInsert;
 export type AnalyticsEvent = typeof events.$inferSelect;
 export type SearchEvent = typeof searchEvents.$inferSelect;
 export type DailyCarStat = typeof dailyCarStats.$inferSelect;
+
+export const dealerOnboardingDrafts = pgTable('dealer_onboarding_drafts', {
+  userId: text('user_id').primaryKey(),
+  draft: jsonb('draft').notNull(),
+}).enableRLS();
+
+export const rateLimitBuckets = pgTable('rate_limit_buckets', {
+  key: text('key').primaryKey(),
+  count: integer('count').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, (table) => [index('rate_limit_buckets_expiry_idx').on(table.expiresAt)]).enableRLS();

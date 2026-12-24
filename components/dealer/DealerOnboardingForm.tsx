@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Check, ChevronRight, LogOut, MapPin } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, MapPin, X } from 'lucide-react';
 import {
   isValidSlug,
   LEGAL_REG_TYPES,
@@ -21,47 +21,53 @@ import {
   isOnboardingStepValid,
   POPULAR_PUNE_AREAS,
   type OnboardingStepId,
+  type OnboardingDraft,
 } from '@/lib/dealer-onboarding-flow';
 import { DealerMapPicker } from '@/components/dealer/DealerMapPicker';
 
 type SlugStatus = 'idle' | 'checking' | 'available' | 'taken' | 'invalid';
 
 export function DealerOnboardingForm({
+  draft,
+  saveDraftAction,
   initialPhone,
   mapsApiKey,
 }: {
+  draft?: OnboardingDraft;
+  saveDraftAction: (draft: OnboardingDraft) => Promise<boolean>;
   initialPhone: string;
   mapsApiKey: string;
 }) {
   const router = useRouter();
+  const exitDialog = useRef<HTMLDialogElement>(null);
 
-  const [step, setStep] = useState<OnboardingStepId>('name');
-  const [returnToStep, setReturnToStep] = useState<OnboardingStepId | null>(null);
+  const [step, setStep] = useState<OnboardingStepId>(draft?.step ?? 'name');
+  const [returnToStep, setReturnToStep] = useState<OnboardingStepId | null>(draft?.returnToStep ?? null);
 
-  const [name, setName] = useState('');
-  const [slug, setSlug] = useState('');
-  const [slugEditedManually, setSlugEditedManually] = useState(false);
+  const [name, setName] = useState(draft?.name ?? '');
+  const [slug, setSlug] = useState(draft?.slug ?? '');
+  const [slugEditedManually, setSlugEditedManually] = useState(draft?.slugEditedManually ?? false);
   const [checkedSlugResult, setCheckedSlugResult] = useState<{
     slug: string;
     available: boolean;
   } | null>(null);
 
-  const [contactName, setContactName] = useState('');
-  const [phone, setPhone] = useState(initialPhone);
-  const [sameAsPhone, setSameAsPhone] = useState(true);
-  const [whatsappNumber, setWhatsappNumber] = useState(initialPhone);
-  const [area, setArea] = useState('');
-  const [address, setAddress] = useState('');
-  const [landmark, setLandmark] = useState('');
-  const [pincode, setPincode] = useState('');
-  const [mapUrl, setMapUrl] = useState('');
-  const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
+  const [contactName, setContactName] = useState(draft?.contactName ?? '');
+  const [phone, setPhone] = useState(draft?.phone ?? initialPhone);
+  const [sameAsPhone, setSameAsPhone] = useState(draft?.sameAsPhone ?? true);
+  const [whatsappNumber, setWhatsappNumber] = useState(draft?.whatsappNumber ?? initialPhone);
+  const [area, setArea] = useState(draft?.area ?? '');
+  const [address, setAddress] = useState(draft?.address ?? '');
+  const [landmark, setLandmark] = useState(draft?.landmark ?? '');
+  const [pincode, setPincode] = useState(draft?.pincode ?? '');
+  const [mapUrl, setMapUrl] = useState(draft?.mapUrl ?? '');
+  const [logoDataUrl, setLogoDataUrl] = useState<string | null>(draft?.logoDataUrl ?? null);
   const [logoError, setLogoError] = useState<string | null>(null);
-  const [legalRegType, setLegalRegType] = useState<LegalRegType>('gstin');
-  const [legalRegNumber, setLegalRegNumber] = useState('');
+  const [legalRegType, setLegalRegType] = useState<LegalRegType>(draft?.legalRegType ?? 'gstin');
+  const [legalRegNumber, setLegalRegNumber] = useState(draft?.legalRegNumber ?? '');
 
   const [submitting, setSubmitting] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
+  const [exiting, setExiting] = useState<'home' | 'logout' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const cleanedSlug = slugifyDealerName(slug);
@@ -165,53 +171,34 @@ export function DealerOnboardingForm({
     reader.readAsDataURL(file);
   }
 
-  async function handleSignOut() {
-    if (signingOut) return;
-    setSigningOut(true);
+  const answers = {
+    name, slug, contactName, phone, sameAsPhone, whatsappNumber,
+    area, address, pincode, landmark, mapUrl, legalRegType, legalRegNumber,
+  };
+  const validationInput = { ...answers, slugAvailable: slugAvailableForValidation };
+
+  async function handleExit(destination: 'home' | 'logout') {
+    if (exiting) return;
+    setExiting(destination);
+    let saved = false;
     try {
-      await fetch('/api/dealer/auth/logout', {
-        method: 'POST',
-        headers: { 'X-Requested-With': 'fetch' },
-      });
-    } finally {
-      window.location.assign('/dealer/login');
+      saved = await saveDraftAction({ ...answers, step, returnToStep, slugEditedManually, logoDataUrl });
+      if (!saved) throw new Error('Draft save failed');
+      if (destination === 'logout') {
+        const response = await fetch('/api/dealer/auth/logout', {
+          method: 'POST',
+          headers: { 'X-Requested-With': 'fetch' },
+        });
+        if (!response.ok) throw new Error('Sign out failed');
+      }
+      window.location.replace(destination === 'home' ? '/' : '/dealer/login');
+    } catch {
+      exitDialog.current?.close();
+      setError(saved ? 'Progress saved. Could not sign out. Please try again.'
+        : 'Could not save your progress. You’re still here. Please try again.');
+      setExiting(null);
     }
   }
-
-  const validationInput = useMemo(
-    () => ({
-      name,
-      slug,
-      slugAvailable: slugAvailableForValidation,
-      contactName,
-      phone,
-      sameAsPhone,
-      whatsappNumber,
-      area,
-      address,
-      pincode,
-      landmark,
-      mapUrl,
-      legalRegType,
-      legalRegNumber,
-    }),
-    [
-      name,
-      slug,
-      slugAvailableForValidation,
-      contactName,
-      phone,
-      sameAsPhone,
-      whatsappNumber,
-      area,
-      address,
-      pincode,
-      landmark,
-      mapUrl,
-      legalRegType,
-      legalRegNumber,
-    ]
-  );
 
   const canAdvanceCurrentStep =
     step === 'slug'
@@ -354,13 +341,13 @@ export function DealerOnboardingForm({
           <div className="justify-self-end">
             <button
               type="button"
-              onClick={handleSignOut}
-              disabled={signingOut}
-              data-testid="onboarding-signout-btn"
+              onClick={() => exitDialog.current?.showModal()}
+              disabled={submitting}
+              data-testid="onboarding-exit-btn"
               className="min-h-[44px] -mr-2 px-2.5 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-200 hover:bg-white/10 hover:text-white transition-colors whitespace-nowrap disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
-              <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
+              <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Exit setup</span>
             </button>
           </div>
         </div>
@@ -379,6 +366,30 @@ export function DealerOnboardingForm({
           />
         </div>
       </header>
+
+      <dialog
+        ref={exitDialog}
+        onCancel={(event) => { if (exiting) event.preventDefault(); }}
+        aria-labelledby="onboarding-exit-title"
+        aria-describedby="onboarding-exit-description"
+        className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-white p-6 text-slate-950 shadow-xl backdrop:bg-slate-950/60"
+      >
+        <h2 id="onboarding-exit-title" className="text-lg font-bold">Leave showroom setup?</h2>
+        <p id="onboarding-exit-description" className="mt-2 text-sm text-slate-600">
+          We’ll save your answers and current step to your account whether you go home or sign out. Return to the dealer portal to continue.
+        </p>
+        <form method="dialog" className="mt-5 flex flex-wrap items-center gap-2">
+          <button type="submit" disabled={!!exiting} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold">
+            Keep setting up
+          </button>
+          <button type="button" disabled={!!exiting} onClick={() => handleExit('home')} className="min-h-11 rounded-lg bg-slate-950 px-3 text-sm font-semibold text-white">
+            {exiting === 'home' ? 'Saving…' : 'Save & exit'}
+          </button>
+          <button type="button" disabled={!!exiting} onClick={() => handleExit('logout')} className="min-h-11 px-3 text-sm font-medium underline disabled:opacity-50">
+            {exiting === 'logout' ? 'Signing out…' : 'Sign out'}
+          </button>
+        </form>
+      </dialog>
 
       {chips.length > 0 && (
         <div

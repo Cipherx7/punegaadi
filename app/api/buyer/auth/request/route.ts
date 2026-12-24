@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
     };
 
     const clientIp = getClientIp(request);
-    const ipLimit = getLoginRequestIpLimiter().check(`${clientIp}:buyer_phone`);
+    const ipLimit = await getLoginRequestIpLimiter().check(`${clientIp}:buyer_phone`);
     if (!ipLimit.allowed) {
       return NextResponse.json(
         {
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const idLimit = getLoginRequestIdentifierLimiter().check(
+    const idLimit = await getLoginRequestIdentifierLimiter().check(
       `buyer_phone:${identifier}`
     );
     if (!idLimit.allowed) {

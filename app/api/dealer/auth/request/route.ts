@@ -4,7 +4,7 @@ import { db } from '@/src/db/index.ts';
 import { authChallenges } from '@/src/db/schema.ts';
 import { normalizeEmail, normalizeIndianPhone } from '@/lib/dealer-utils';
 import { hashChallengeSecret, isTestOtpBypassAllowed } from '@/lib/session';
-import { parseSafeWebhookUrl, postOtpToSmsWebhook } from '@/lib/sms-webhook';
+import { postMagicLinkEmail, postOtpToSmsWebhook } from '@/lib/sms-webhook';
 import {
   getClientIp,
   getLoginRequestIdentifierLimiter,
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
     }
 
     const clientIp = getClientIp(request);
-    const ipLimit = getLoginRequestIpLimiter().check(`${clientIp}:${channel}`);
+    const ipLimit = await getLoginRequestIpLimiter().check(`${clientIp}:${channel}`);
     if (!ipLimit.allowed) {
       return NextResponse.json(
         {
@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const idLimit = getLoginRequestIdentifierLimiter().check(
+      const idLimit = await getLoginRequestIdentifierLimiter().check(
         `phone:${identifier}`
       );
       if (!idLimit.allowed) {
@@ -129,7 +129,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const idLimit = getLoginRequestIdentifierLimiter().check(
+    const idLimit = await getLoginRequestIdentifierLimiter().check(
       `email:${identifier}`
     );
     if (!idLimit.allowed) {
@@ -162,15 +162,15 @@ export async function POST(request: NextRequest) {
       challenge.id
     )}&token=${encodeURIComponent(magicToken)}`;
 
-    const hasExternalEmail = Boolean(
-      parseSafeWebhookUrl(process.env.EMAIL_WEBHOOK_URL)
-    );
+    const delivery = await postMagicLinkEmail({
+      role: 'dealer', email: identifier, magicPath,
+      expiresInSeconds: Math.round(CHALLENGE_TTL_MS / 1000),
+    });
     const allowTestOtp = isTestOtpBypassAllowed();
-
-    if (!hasExternalEmail && !allowTestOtp) {
+    if (!delivery.ok && (delivery.configured || !allowTestOtp)) {
       return NextResponse.json(
-        { error: 'Email sign-in link delivery is not configured yet.' },
-        { status: 503, headers: { 'Cache-Control': 'no-store' } }
+        { error: delivery.configured ? 'Could not deliver sign-in email. Please try again.' : 'Email sign-in delivery is not configured.' },
+        { status: delivery.configured ? 502 : 503, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
@@ -181,7 +181,7 @@ export async function POST(request: NextRequest) {
         channel: 'email',
         identifier,
         previewMagicPath:
-          allowTestOtp && !hasExternalEmail ? magicPath : undefined,
+          allowTestOtp && !delivery.configured ? magicPath : undefined,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );

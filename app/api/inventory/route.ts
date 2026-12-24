@@ -13,6 +13,10 @@ export async function GET(request: NextRequest) {
   const offset = Math.max(0, Number(sp.get('offset') ?? 0) || 0);
   const limit = Math.min(24, Math.max(1, Number(sp.get('limit') ?? 12) || 12));
 
-  const result = await queryBrowseCars(filters, { offset, limit });
-  return NextResponse.json(result);
+  try {
+    const result = await queryBrowseCars(filters, { offset, limit });
+    return NextResponse.json(result);
+  } catch {
+    return NextResponse.json({ error: 'Inventory is temporarily unavailable.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+  }
 }

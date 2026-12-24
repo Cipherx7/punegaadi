@@ -28,6 +28,8 @@ import {
 } from '@/lib/dealer-profile';
 import {
   getDealerByUserId,
+  ownsUploadedPhotos,
+  ownsVerificationDocument,
   getDealerVerificationLogs,
   isSlugAvailable,
   mapDealerRowToFullProfile,
@@ -179,6 +181,10 @@ export async function PATCH(request: NextRequest) {
           { error: 'Logo must be a valid image under 1 MB.' },
           { status: 400 }
         );
+      }
+
+      if (coverUrl?.startsWith('/api/photos/') && !(await ownsUploadedPhotos(existing.id, [{ url: coverUrl }]))) {
+        return NextResponse.json({ error: 'Cover photo must belong to your dealership.' }, { status: 400 });
       }
 
       if (!isSafeCoverUrl(coverUrl)) {
@@ -469,6 +475,10 @@ export async function PATCH(request: NextRequest) {
           { error: 'Invalid verification document reference.' },
           { status: 400 }
         );
+      }
+
+      if (rawDocUrl && !(await ownsVerificationDocument(existing.id, rawDocUrl))) {
+        return NextResponse.json({ error: 'Verification document must belong to your dealership.' }, { status: 400 });
       }
 
       const rawAppealNote =

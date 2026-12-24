@@ -14,7 +14,7 @@ const UUID_REGEX =
 
 export async function GET(request: NextRequest) {
   const clientIp = getClientIp(request);
-  const verifyLimit = getLoginVerifyLimiter().check(`magic:${clientIp}`);
+  const verifyLimit = await getLoginVerifyLimiter().check(`magic:${clientIp}`);
   if (!verifyLimit.allowed) {
     return NextResponse.redirect(
       new URL('/dealer/login?error=rate_limited', request.url)

@@ -1,0 +1,64 @@
+# Security fixes and local verification
+
+The previously reported dependency findings, including both high-severity entries, are resolved in the npm lockfile. `npm audit` reports **0 vulnerabilities**. Changes remain local and uncommitted.
+
+## What changed
+
+- Pinned all PostCSS resolutions to the patched 8.5.35 series, including Next.js's nested copy. Updated Tailwind tooling to 4.3.5 to remove its vulnerable `tar` dependency. Removed unused Firebase CLI and typography packages, moved Drizzle's CLI to development dependencies, and patched the legacy loader's esbuild resolution. Schema application and the production build verify these overrides work here.
+- Standardized on npm with `package-lock.json`; removed the stale Bun lockfile. Declared Node >=24.12.0 and made the existing `tsx` test runner explicit.
+- Disabled test OTPs/previews in production and required a configured production session secret.
+- Replaced application rate-limit maps with atomic PostgreSQL counters shared across workers. Expired rows are pruned; failure of the store fails requests closed. IP headers are ignored unless an administrator explicitly configures a trusted, ingress-overwritten single-IP header. Without one, callers share a conservative network bucket. The fixed-window burst ceiling is documented in the code.
+- Implemented dealer email-link delivery and corrected admin email delivery to check HTTP failure. Both use the canonical `APP_URL`, a six-second timeout, optional webhook authorization, and reject redirects. SMS delivery also rejects redirects.
+- Restricted draft/unattached photos to their owning dealer. Active-listing photos and explicitly selected public dealership images remain public. Responses use `private, no-store`; image cache minimum TTL is zero. Listings, profile covers and verification documents reject references owned by another dealer.
+- Listing/photo writes are transactional. Quick publication runs the same completeness validation as full edits. Year limits, malformed listing payloads and browse-price URL preservation are covered by regression tests.
+- Database query failures propagate to a buyer retry screen; the inventory API returns 503 instead of an empty successful result.
+
+Upstream references: [PostCSS advisory](https://github.com/advisories/GHSA-qx2v-qp2m-jg93), [node-tar advisory](https://github.com/advisories/GHSA-25mm-r35j-6hgm). The clean npm audit also covers the other advisories discovered in those dependency chains.
+
+## Local environment
+
+- App: http://127.0.0.1:3000
+- PostgreSQL 18.7: `127.0.0.1:55432`, database `punegaadi_local`.
+- PostgreSQL was built from [official source](https://www.postgresql.org/ftp/source/v18.7/) into `.local/postgres`; no system package or Docker access was needed.
+- Node 24.24.0 is installed in `.local/node`, with the official binary checksum checked.
+- `.env.local` contains generated local credentials and the development-only OTP flag. It and `.local/` are ignored by Git. The app uses a separate database role; schema administration uses the local cluster owner.
+- TCP authentication uses SCRAM; the database listens only on loopback. Unix-socket authentication uses peer identity.
+
+From this repository directory:
+
+```sh
+export PATH="$PWD/.local/node/bin:$PATH"
+# PostgreSQL is already running; use this after stopping it or restarting the environment:
+npm run db:start
+npm run dev -- --hostname 127.0.0.1
+```
+
+Stop the database with `npm run db:stop`. The workspace-local binaries/data persist, but processes may stop when the execution environment resets.
+
+For an existing deployment, apply `supabase/migrations/0003_rate_limits.sql` and `supabase/migrations/0004_onboarding_drafts.sql` before deploying this code. Use a server-only database role with access to both RLS-protected tables. Keep browser roles restricted. Set `APP_URL`, live delivery webhooks and `SESSION_SECRET`. Set `TRUSTED_CLIENT_IP_HEADER` only behind an ingress that overwrites the header and blocks direct app access. Existing long-lived photo caches from the old version need purging at the CDN/image cache on deployment; already downloaded copies cannot be recalled.
+
+For a fresh local schema, `npm run db:push` reads `.env.local`. The current local schema and both migrations are already applied. Do not overwrite the existing `.env.local` with the example.
+
+## Verification
+
+```sh
+npm test
+npm run test:integration
+npm run lint
+npm run build
+npm audit
+```
+
+- All **15 unit-test files** pass.
+- The production build, including TypeScript validation, passes with the real local database.
+- Lint passes with **0 errors and 17 pre-existing warnings**.
+- `git diff --check` passes.
+- Browser OTP login successfully reaches authenticated onboarding; logout returns to login.
+- The integration suite passes: independent concurrent rate-limit callers; buyer/dealer OTP and replay prevention; role and dealer ownership isolation; onboarding; private uploads/documents; verification submission and admin approval; draft validation; publication; hidden-plate inventory/detail pages; public photo access; rollback after deliberately failed photo inserts on both create and edit; sold-photo withdrawal; deletion; and local email magic-link login.
+- Controlled table-access failure returns inventory 503 and blocks login when the rate-limit store is unavailable; restoring permissions recovers inventory successfully.
+- Integration fixtures are explicitly local and cleaned up. The suite refuses other database names/origins and resets local rate-limit state, so run it only in this development database.
+- Logs are retained under `.local/`: `audit.json`, `tests.log`, `integration.log`, `lint.log`, `build.log`, `dev.log`, and `postgres.log`.
+
+## Scope still requiring real service configuration
+
+Live SMS/email delivery, Google Maps, Firebase sign-in, Gemini plate scanning and the vehicle-data provider cannot be end-to-end verified without their service credentials. Local OTP/magic-link previews and mocked email-delivery success/failure checks were used; no real messages were sent. This verification covers the main local app flows and the identified security findings, not every possible application vulnerability.

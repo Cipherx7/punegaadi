@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     }
 
     const clientIp = getClientIp(request);
-    const verifyLimit = getLoginVerifyLimiter().check(
+    const verifyLimit = await getLoginVerifyLimiter().check(
       `unified_otp:${clientIp}`
     );
     if (!verifyLimit.allowed) {

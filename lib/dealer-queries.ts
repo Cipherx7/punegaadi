@@ -2,10 +2,13 @@ import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
 import { db } from '../src/db/index.ts';
 import {
   carPhotos,
+  photoBlobs,
   cars,
   dealers,
+  dealerOnboardingDrafts,
   dealerSlugRedirects,
   dealerVerificationLogs,
+  dealerVerificationDocs,
   type Dealer,
   type NewDealer,
 } from '../src/db/schema.ts';
@@ -184,32 +187,35 @@ export async function createDealerProfile(input: {
   legalRegNumber?: string | null;
 }): Promise<Dealer> {
   try {
-    const rows = await db
-      .insert(dealers)
-      .values({
-        userId: input.userId,
-        name: input.name,
-        slug: input.slug,
-        contactName: input.contactName ?? '',
-        phone: input.phone,
-        whatsappNumber: input.whatsappNumber,
-        address: input.address ?? '',
-        pincode: input.pincode ?? null,
-        landmark: input.landmark ?? null,
-        mapUrl: input.mapUrl ?? null,
-        mapsUrl: input.mapUrl ?? null,
-        area: input.area,
-        sellerType: input.sellerType,
-        logoUrl: input.logoUrl,
-        legalRegType: input.legalRegType ?? null,
-        legalRegNumber: input.legalRegNumber ?? null,
-        gstin: input.legalRegType === 'gstin' ? (input.legalRegNumber ?? null) : null,
-        verificationStatus:
-          input.legalRegType === 'gstin' && input.legalRegNumber
-            ? 'pending'
-            : 'not_submitted',
-      })
-      .returning();
+    const rows = await db.transaction(async (tx) => {
+      await tx.delete(dealerOnboardingDrafts).where(eq(dealerOnboardingDrafts.userId, input.userId));
+      return tx
+        .insert(dealers)
+        .values({
+          userId: input.userId,
+          name: input.name,
+          slug: input.slug,
+          contactName: input.contactName ?? '',
+          phone: input.phone,
+          whatsappNumber: input.whatsappNumber,
+          address: input.address ?? '',
+          pincode: input.pincode ?? null,
+          landmark: input.landmark ?? null,
+          mapUrl: input.mapUrl ?? null,
+          mapsUrl: input.mapUrl ?? null,
+          area: input.area,
+          sellerType: input.sellerType,
+          logoUrl: input.logoUrl,
+          legalRegType: input.legalRegType ?? null,
+          legalRegNumber: input.legalRegNumber ?? null,
+          gstin: input.legalRegType === 'gstin' ? (input.legalRegNumber ?? null) : null,
+          verificationStatus:
+            input.legalRegType === 'gstin' && input.legalRegNumber
+              ? 'pending'
+              : 'not_submitted',
+        })
+        .returning();
+    });
     const created = rows[0];
     if (created && created.verificationStatus === 'pending') {
       await recordDealerVerificationLog({
@@ -489,4 +495,18 @@ export async function deleteOwnedCar(
       cause: error,
     });
   }
+}
+
+export async function ownsUploadedPhotos(dealerId: string, photos: { url: string }[]): Promise<boolean> {
+  const ids = [...new Set(photos.filter(p => p.url.startsWith('/api/photos/')).map(p => p.url.slice('/api/photos/'.length)))];
+  if (!ids.length) return true;
+  const owned = await db.select({ id: photoBlobs.id }).from(photoBlobs)
+    .where(and(eq(photoBlobs.dealerId, dealerId), inArray(photoBlobs.id, ids)));
+  return owned.length === ids.length;
+}
+
+export async function ownsVerificationDocument(dealerId: string, documentUrl: string): Promise<boolean> {
+  const [doc] = await db.select({ id: dealerVerificationDocs.id }).from(dealerVerificationDocs)
+    .where(and(eq(dealerVerificationDocs.dealerId, dealerId), eq(dealerVerificationDocs.id, documentUrl.split('/').pop()!))).limit(1);
+  return Boolean(doc);
 }

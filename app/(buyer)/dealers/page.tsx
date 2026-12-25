@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { getPublicDealersDirectory } from '@/lib/public-car-queries';
 import { DealersDirectoryClient } from '@/components/buyer/DealersDirectoryClient';
 
-export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Used Car Dealers in Pune · PuneGaadi',

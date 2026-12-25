@@ -9,6 +9,7 @@ declare global {
 export const createPool = () => {
   if (!global._postgresPool) {
     global._postgresPool = new Pool({
+      connectionString: process.env.DATABASE_URL || process.env.POSTGRES_URL,
       host: process.env.SQL_HOST,
       port: Number(process.env.SQL_PORT || 5432),
       user: process.env.SQL_USER,

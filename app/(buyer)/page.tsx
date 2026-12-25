@@ -4,7 +4,7 @@ import { getHomePageData } from '@/lib/browse-queries';
 import { HomeHeroFinder } from '@/components/buyer/HomeHeroFinder';
 import { CarSilhouetteCard } from '@/components/buyer/CarSilhouetteCard';
 
-export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 
 export default async function BuyerHomePage() {
   const data = await getHomePageData();

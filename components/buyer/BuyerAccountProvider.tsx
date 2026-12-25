@@ -1,5 +1,7 @@
 'use client';
 
+import { loginError, requestLogin, verifyPhone } from '@/lib/clerk-login';
+
 import {
   createContext,
   useCallback,
@@ -283,9 +285,8 @@ function BuyerAuthModal({
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
-  const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [phoneFlow, setPhoneFlow] = useState<'signin' | 'signup' | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
-  const [previewCode, setPreviewCode] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -303,35 +304,12 @@ function BuyerAuthModal({
     setSubmitting(true);
 
     try {
-      const res = await fetch('/api/buyer/auth/request', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-        },
-        body: JSON.stringify({ phone }),
-      });
-
-      const data = (await res.json()) as {
-        ok?: boolean;
-        challengeId?: string;
-        identifier?: string;
-        previewCode?: string;
-        error?: string;
-      };
-
-      if (!res.ok || !data.challengeId) {
-        setError(data.error ?? 'Could not send OTP. Check the number.');
-        return;
-      }
-
-      setChallengeId(data.challengeId);
-      setSentTo(data.identifier ?? phone);
-      setPreviewCode(data.previewCode ?? null);
+      const { flow, identifier } = await requestLogin('phone', phone);
+      setPhoneFlow(flow);
+      setSentTo(identifier);
       setOtp('');
-    } catch {
-      setError('Network error. Please try again.');
+    } catch (error) {
+      setError(loginError(error, 'buyer'));
     } finally {
       setSubmitting(false);
     }
@@ -339,39 +317,15 @@ function BuyerAuthModal({
 
   async function handleVerifyOtp(e: React.FormEvent) {
     e.preventDefault();
-    if (!challengeId) return;
+    if (!phoneFlow || !sentTo) return;
     setError(null);
     setSubmitting(true);
 
     try {
-      const res = await fetch('/api/buyer/auth/verify', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-        },
-        body: JSON.stringify({
-          challengeId,
-          code: otp,
-          name,
-        }),
-      });
-
-      const data = (await res.json()) as {
-        ok?: boolean;
-        user?: BuyerUser;
-        error?: string;
-      };
-
-      if (!res.ok || !data.ok || !data.user) {
-        setError(data.error ?? 'Could not verify OTP.');
-        return;
-      }
-
+      const data = await verifyPhone(phoneFlow, otp, sentTo, 'buyer', name);
       onSuccess(data.user);
-    } catch {
-      setError('Network error. Please try again.');
+    } catch (error) {
+      setError(loginError(error, 'buyer'));
     } finally {
       setSubmitting(false);
     }
@@ -402,7 +356,7 @@ function BuyerAuthModal({
               id="buyer-auth-modal-title"
               className="text-xl font-bold tracking-tight text-slate-950 dark:text-zinc-50"
             >
-              {challengeId ? 'Verify 6-digit OTP' : 'Create your buyer account'}
+              {phoneFlow ? 'Verify 6-digit OTP' : 'Create your buyer account'}
             </h2>
           </div>
 
@@ -417,7 +371,7 @@ function BuyerAuthModal({
         </div>
 
         <p className="mt-2 text-sm text-slate-600 dark:text-zinc-400 leading-relaxed">
-          {challengeId ? (
+          {phoneFlow ? (
             <>
               Enter the 6-digit OTP sent to{' '}
               <span className="font-mono font-semibold text-slate-950 dark:text-zinc-50">
@@ -440,7 +394,8 @@ function BuyerAuthModal({
           </p>
         )}
 
-        {!challengeId ? (
+        <div id="clerk-captcha" />
+        {!phoneFlow ? (
           <form onSubmit={handleRequestOtp} className="mt-5 space-y-4">
             <div>
               <label
@@ -504,17 +459,6 @@ function BuyerAuthModal({
           </form>
         ) : (
           <form onSubmit={handleVerifyOtp} className="mt-5 space-y-4">
-            {previewCode && (
-              <p className="rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800/80 px-3.5 py-2.5 text-sm text-slate-700 dark:text-zinc-300">
-                Your OTP code:{' '}
-                <span
-                  data-testid="buyer-otp-preview"
-                  className="font-mono font-semibold text-slate-950 dark:text-zinc-50 tracking-wider"
-                >
-                  {previewCode}
-                </span>
-              </p>
-            )}
 
             <div>
               <label
@@ -554,9 +498,8 @@ function BuyerAuthModal({
             <button
               type="button"
               onClick={() => {
-                setChallengeId(null);
+                setPhoneFlow(null);
                 setOtp('');
-                setPreviewCode(null);
                 setError(null);
               }}
               className="min-h-[44px] w-full text-sm font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100 transition-colors"

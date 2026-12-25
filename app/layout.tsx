@@ -1,3 +1,4 @@
+import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata, Viewport } from 'next';
 import { Plus_Jakarta_Sans } from 'next/font/google';
 import { GoogleMapsQuotaBanner } from '@/components/GoogleMapsQuotaBanner';
@@ -40,6 +41,12 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const content = (
+    <ThemeProvider>
+      <GoogleMapsQuotaBanner />
+      {children}
+    </ThemeProvider>
+  );
   return (
     <html lang="en" data-scroll-behavior="smooth" className={plusJakartaSans.variable} suppressHydrationWarning>
       <head>
@@ -49,10 +56,9 @@ export default function RootLayout({
         suppressHydrationWarning
         className="min-h-dvh bg-[#FAFAF9] text-zinc-950 dark:bg-[#09090B] dark:text-zinc-50 antialiased transition-colors duration-200"
       >
-        <ThemeProvider>
-          <GoogleMapsQuotaBanner />
-          {children}
-        </ThemeProvider>
+        {process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY
+          ? <ClerkProvider>{content}</ClerkProvider>
+          : content}
       </body>
     </html>
   );

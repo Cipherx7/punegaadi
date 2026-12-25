@@ -1,8 +1,16 @@
 # Security fixes and local verification
 
-The previously reported dependency findings, including both high-severity entries, are resolved in the npm lockfile. `npm audit` reports **0 vulnerabilities**. Changes remain local and uncommitted.
+The previously reported dependency findings, including both high-severity entries, are resolved in the npm lockfile. `npm audit` reports **0 vulnerabilities**.
 
-## What changed
+## Clerk authentication
+
+Dealer phone codes, dealer email links and buyer phone codes use Clerk. The existing forms call the Clerk SDK for sign-in and registration. Configure phone codes and email links as independent options in the selected development instance. Enable SMS delivery to India. Set `APP_URL` to the exact app origin and configure both Clerk keys from `.env.example` in the local environment. Keep the secret key server-side.
+
+Clients that called the previous challenge endpoints must migrate. Send the Clerk session JWT as a bearer token to `POST /api/auth/verify` with `role`, `channel`, `identifier` and optionally `name`. The website uses `portal: true` to keep each portal separate. The server checks the token, origin, active Clerk session and verified primary identifier before issuing the existing role-specific PuneGaadi session. The website then closes the temporary Clerk session. Revoking a Clerk session does not revoke an already issued PuneGaadi session. Admin login is unchanged.
+
+Local integration tests use role-specific test sessions for downstream flows. They check rejection of missing Clerk credentials. Live SMS and email sign-in need separate testing with the linked Clerk instance.
+
+## Earlier security review
 
 - Pinned all PostCSS resolutions to the patched 8.5.35 series, including Next.js's nested copy. Updated Tailwind tooling to 4.3.5 to remove its vulnerable `tar` dependency. Removed unused Firebase CLI and typography packages, moved Drizzle's CLI to development dependencies, and patched the legacy loader's esbuild resolution. Schema application and the production build verify these overrides work here.
 - Standardized on npm with `package-lock.json`; removed the stale Bun lockfile. Declared Node >=24.12.0 and made the existing `tsx` test runner explicit.
@@ -53,8 +61,8 @@ npm audit
 - The production build, including TypeScript validation, passes with the real local database.
 - Lint passes with **0 errors and 17 pre-existing warnings**.
 - `git diff --check` passes.
-- Browser OTP login successfully reaches authenticated onboarding; logout returns to login.
-- The integration suite passes: independent concurrent rate-limit callers; buyer/dealer OTP and replay prevention; role and dealer ownership isolation; onboarding; private uploads/documents; verification submission and admin approval; draft validation; publication; hidden-plate inventory/detail pages; public photo access; rollback after deliberately failed photo inserts on both create and edit; sold-photo withdrawal; deletion; and local email magic-link login.
+- Before the Clerk migration, browser OTP login reached authenticated onboarding and logout returned to login.
+- The pre-Clerk integration suite passed the following checks. independent concurrent rate-limit callers; buyer/dealer OTP and replay prevention; role and dealer ownership isolation; onboarding; private uploads/documents; verification submission and admin approval; draft validation; publication; hidden-plate inventory/detail pages; public photo access; rollback after deliberately failed photo inserts on both create and edit; sold-photo withdrawal; deletion; and local email magic-link login.
 - Controlled table-access failure returns inventory 503 and blocks login when the rate-limit store is unavailable; restoring permissions recovers inventory successfully.
 - Integration fixtures are explicitly local and cleaned up. The suite refuses other database names/origins and resets local rate-limit state, so run it only in this development database.
 - Logs are retained under `.local/`: `audit.json`, `tests.log`, `integration.log`, `lint.log`, `build.log`, `dev.log`, and `postgres.log`.

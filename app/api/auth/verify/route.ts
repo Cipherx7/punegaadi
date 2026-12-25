@@ -1,7 +1,7 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { createClerkClient, verifyToken } from '@clerk/nextjs/server';
+import { verifiedIdentifier } from '@/lib/clerk-identity';
+import { getDealerByUserId } from '@/lib/dealer-queries';
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/src/db/index.ts';
-import { authChallenges } from '@/src/db/schema.ts';
 import {
   BUYER_SESSION_COOKIE,
   BUYER_SESSION_MAX_AGE_SECONDS,
@@ -23,14 +23,10 @@ import {
   DEALER_SESSION_COOKIE,
   DEALER_SESSION_MAX_AGE_SECONDS,
   verifyMutationOrigin,
-  verifyOtpChallengeCode,
+  extractBearerToken,
 } from '@/lib/session';
 
 export const runtime = 'nodejs';
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_OTP_ATTEMPTS = 5;
 
 export async function POST(request: NextRequest) {
   try {
@@ -43,7 +39,7 @@ export async function POST(request: NextRequest) {
 
     const clientIp = getClientIp(request);
     const verifyLimit = await getLoginVerifyLimiter().check(
-      `unified_otp:${clientIp}`
+      `clerk_login:${clientIp}`
     );
     if (!verifyLimit.allowed) {
       return NextResponse.json(
@@ -61,124 +57,57 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = (await request.json()) as {
-      challengeId?: unknown;
-      code?: unknown;
-      role?: unknown;
-      name?: unknown;
-    };
+    const proof = extractBearerToken(request.headers.get('authorization'));
+    const secretKey = process.env.CLERK_SECRET_KEY;
+    if (!proof) return NextResponse.json({ error: 'Clerk sign-in required.' }, { status: 401 });
+    if (!secretKey || !process.env.APP_URL) {
+      return NextResponse.json({ error: 'Sign-in unavailable.' }, { status: 503 });
+    }
+    const body = await request.json().catch(() => null);
+    const requestedRole = parseRequestedAccountRole(body?.role);
+    const channel = body?.channel;
+    if (!requestedRole || (channel !== 'phone' && channel !== 'email') ||
+        (channel === 'email' && requestedRole !== 'dealer')) {
+      return NextResponse.json({ error: 'Invalid sign-in method.' }, { status: 400 });
+    }
 
-    const challengeId =
-      typeof body.challengeId === 'string' ? body.challengeId.trim() : '';
-    const code =
-      typeof body.code === 'string' ? body.code.replace(/\s+/g, '') : '';
-    const requestedRole = parseRequestedAccountRole(body.role);
+    const origin = new URL(process.env.APP_URL).origin;
+    const claims = await verifyToken(proof, { secretKey, authorizedParties: [origin] }).catch(() => null);
+    const unauthorized = () => NextResponse.json({ error: 'Please sign in again.' }, { status: 401 });
+    if (!claims?.sid || !claims.sub || claims.azp !== origin) return unauthorized();
+    const clerk = createClerkClient({ secretKey });
+    const session = await clerk.sessions.getSession(claims.sid);
+    if (session.status !== 'active' || session.userId !== claims.sub) return unauthorized();
+    const user = await clerk.users.getUser(claims.sub);
+    const identifier = verifiedIdentifier(user, channel);
+    if (!identifier || identifier !== body.identifier || user.banned || user.locked) return unauthorized();
+
     const name = sanitizeBuyerName(body.name);
-
-    if (body.role !== undefined && body.role !== null && requestedRole === null) {
-      return NextResponse.json(
-        { error: 'Role must be either "buyer" or "dealer".' },
-        { status: 400, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
-    if (!UUID_REGEX.test(challengeId) || !/^\d{6}$/.test(code)) {
-      return NextResponse.json(
-        { error: 'Enter the 6-digit OTP code.' },
-        { status: 400, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
-    const [challenge] = await db
-      .select()
-      .from(authChallenges)
-      .where(eq(authChallenges.id, challengeId))
-      .limit(1);
-
-    if (!challenge || challenge.channel !== 'unified_phone') {
-      return NextResponse.json(
-        { error: 'This code has expired. Request a new OTP.' },
-        { status: 400, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
-    if (challenge.consumedAt || challenge.expiresAt.getTime() <= Date.now()) {
-      return NextResponse.json(
-        { error: 'This code has expired. Request a new OTP.' },
-        { status: 400, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
-    if (challenge.attempts >= MAX_OTP_ATTEMPTS) {
-      return NextResponse.json(
-        { error: 'Too many incorrect attempts. Request a new OTP.' },
-        { status: 429, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
-    const isValid = verifyOtpChallengeCode(code, challenge.codeHash);
-    if (!isValid) {
-      await db
-        .update(authChallenges)
-        .set({ attempts: challenge.attempts + 1 })
-        .where(eq(authChallenges.id, challenge.id));
-
-      return NextResponse.json(
-        { error: 'Incorrect OTP. Check the code and try again.' },
-        { status: 401, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
-    const [consumed] = await db
-      .update(authChallenges)
-      .set({ consumedAt: new Date() })
-      .where(
-        and(
-          eq(authChallenges.id, challenge.id),
-          isNull(authChallenges.consumedAt)
-        )
-      )
-      .returning({ id: authChallenges.id });
-
-    if (!consumed) {
-      return NextResponse.json(
-        { error: 'This code has already been used. Request a new OTP.' },
-        { status: 400, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
-    const phone = challenge.identifier;
-    const detected = await lookupPhoneRole(phone);
-    const effectiveRole = resolveEffectiveVerifyRole(detected, requestedRole);
+    const phone = channel === 'phone' ? identifier : null;
+    const detected = phone ? await lookupPhoneRole(phone) : null;
+    const effectiveRole = detected && body.portal !== true
+      ? resolveEffectiveVerifyRole(detected, requestedRole) : requestedRole;
 
     const cookieFlags = isHttpsRequest(request)
       ? 'HttpOnly; Secure; SameSite=None; Partitioned'
       : 'HttpOnly; SameSite=Lax';
 
     if (effectiveRole === 'dealer') {
-      await upsertPhoneAccount({
-        phone,
-        role: 'dealer',
-        name: detected.dealer?.name || name,
-      });
+      const userId = `${channel}:${identifier}`;
+      const dealer = detected ? detected.dealer : await getDealerByUserId(userId);
+      if (phone) await upsertPhoneAccount({ phone, role: 'dealer', name: dealer?.name || name });
+      const token = createSessionToken({ userId, channel, identifier });
 
-      const userId = `phone:${phone}`;
-      const token = createSessionToken({
-        userId,
-        channel: 'phone',
-        identifier: phone,
-      });
-
-      const dealerSummary = detected.dealer
+      const dealerSummary = dealer
         ? {
-            id: detected.dealer.id,
-            name: detected.dealer.name,
-            slug: detected.dealer.slug,
-            area: detected.dealer.area,
-            phone: detected.dealer.phone,
-            whatsappNumber: detected.dealer.whatsappNumber,
-            sellerType: detected.dealer.sellerType,
-            logoUrl: detected.dealer.logoUrl,
+            id: dealer.id,
+            name: dealer.name,
+            slug: dealer.slug,
+            area: dealer.area,
+            phone: dealer.phone,
+            whatsappNumber: dealer.whatsappNumber,
+            sellerType: dealer.sellerType,
+            logoUrl: dealer.logoUrl,
           }
         : null;
 
@@ -206,7 +135,8 @@ export async function POST(request: NextRequest) {
       return response;
     }
 
-    const resolvedName = name || detected.account?.name || '';
+    if (!phone) return unauthorized();
+    const resolvedName = name || detected?.account?.name || '';
     await upsertPhoneAccount({
       phone,
       role: 'buyer',
@@ -243,9 +173,9 @@ export async function POST(request: NextRequest) {
 
     return response;
   } catch (error) {
-    console.error('Failed to verify unified phone OTP:', error);
+    console.error('Clerk sign-in failed:', error instanceof Error ? error.name : 'Unknown error');
     return NextResponse.json(
-      { error: 'Could not verify OTP right now. Please try again.' },
+      { error: 'Could not sign in right now. Please try again.' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } }
     );
   }

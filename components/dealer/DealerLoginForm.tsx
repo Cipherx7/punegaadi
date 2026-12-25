@@ -1,8 +1,9 @@
 'use client';
 
+import { loginError, requestLogin, verifyPhone } from '@/lib/clerk-login';
+
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 
 type Channel = 'phone' | 'email';
@@ -17,13 +18,11 @@ export function DealerLoginForm({
 
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
-  const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [phoneFlow, setPhoneFlow] = useState<'signin' | 'signup' | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
-  const [previewCode, setPreviewCode] = useState<string | null>(null);
 
   const [email, setEmail] = useState('');
   const [magicLinkSent, setMagicLinkSent] = useState(false);
-  const [previewMagicPath, setPreviewMagicPath] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(initialError ?? null);
@@ -31,11 +30,9 @@ export function DealerLoginForm({
   function switchChannel(next: Channel) {
     setChannel(next);
     setError(null);
-    setChallengeId(null);
+    setPhoneFlow(null);
     setOtp('');
-    setPreviewCode(null);
     setMagicLinkSent(false);
-    setPreviewMagicPath(null);
   }
 
   async function handleRequestPhoneOtp(e: React.FormEvent) {
@@ -44,34 +41,12 @@ export function DealerLoginForm({
     setSubmitting(true);
 
     try {
-      const res = await fetch('/api/dealer/auth/request', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-        },
-        body: JSON.stringify({ channel: 'phone', phone }),
-      });
-
-      const data = (await res.json()) as {
-        ok?: boolean;
-        challengeId?: string;
-        identifier?: string;
-        previewCode?: string;
-        error?: string;
-      };
-
-      if (!res.ok || !data.challengeId) {
-        setError(data.error ?? 'Could not send OTP. Check the number.');
-        return;
-      }
-
-      setChallengeId(data.challengeId);
-      setSentTo(data.identifier ?? phone);
-      setPreviewCode(data.previewCode ?? null);
+      const { flow, identifier } = await requestLogin('phone', phone);
+      setPhoneFlow(flow);
+      setSentTo(identifier);
       setOtp('');
-    } catch {
-      setError('Network error. Please try again.');
+    } catch (error) {
+      setError(loginError(error, 'dealer'));
     } finally {
       setSubmitting(false);
     }
@@ -79,35 +54,16 @@ export function DealerLoginForm({
 
   async function handleVerifyPhoneOtp(e: React.FormEvent) {
     e.preventDefault();
-    if (!challengeId) return;
+    if (!phoneFlow || !sentTo) return;
     setError(null);
     setSubmitting(true);
 
     try {
-      const res = await fetch('/api/dealer/auth/verify', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-        },
-        body: JSON.stringify({ challengeId, code: otp }),
-      });
-
-      const data = (await res.json()) as {
-        ok?: boolean;
-        redirectTo?: string;
-        error?: string;
-      };
-
-      if (!res.ok || !data.ok) {
-        setError(data.error ?? 'Could not verify OTP.');
-        return;
-      }
-
+      const data = await verifyPhone(phoneFlow, otp, sentTo, 'dealer');
       router.replace(data.redirectTo ?? '/dealer');
       router.refresh();
-    } catch {
-      setError('Network error. Please try again.');
+    } catch (error) {
+      setError(loginError(error, 'dealer'));
     } finally {
       setSubmitting(false);
     }
@@ -119,32 +75,11 @@ export function DealerLoginForm({
     setSubmitting(true);
 
     try {
-      const res = await fetch('/api/dealer/auth/request', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-        },
-        body: JSON.stringify({ channel: 'email', email }),
-      });
-
-      const data = (await res.json()) as {
-        ok?: boolean;
-        identifier?: string;
-        previewMagicPath?: string;
-        error?: string;
-      };
-
-      if (!res.ok || !data.ok) {
-        setError(data.error ?? 'Could not send sign-in link.');
-        return;
-      }
-
-      setSentTo(data.identifier ?? email);
+      const { identifier } = await requestLogin('email', email);
+      setSentTo(identifier);
       setMagicLinkSent(true);
-      setPreviewMagicPath(data.previewMagicPath ?? null);
-    } catch {
-      setError('Network error. Please try again.');
+    } catch (error) {
+      setError(loginError(error, 'dealer'));
     } finally {
       setSubmitting(false);
     }
@@ -203,7 +138,8 @@ export function DealerLoginForm({
         </p>
       )}
 
-      {channel === 'phone' && !challengeId && (
+      <div id="clerk-captcha" />
+      {channel === 'phone' && !phoneFlow && (
         <form onSubmit={handleRequestPhoneOtp} className="mt-6 space-y-4">
           <div>
             <label
@@ -244,7 +180,7 @@ export function DealerLoginForm({
         </form>
       )}
 
-      {channel === 'phone' && challengeId && (
+      {channel === 'phone' && phoneFlow && (
         <form onSubmit={handleVerifyPhoneOtp} className="mt-6 space-y-4">
           <p className="text-sm text-slate-700">
             Enter the 6-digit OTP sent to{' '}
@@ -253,17 +189,6 @@ export function DealerLoginForm({
             </span>
           </p>
 
-          {previewCode && (
-            <p className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700">
-              Your OTP code:{' '}
-              <span
-                data-testid="otp-preview-code"
-                className="font-mono font-semibold text-slate-950 tracking-wider"
-              >
-                {previewCode}
-              </span>
-            </p>
-          )}
 
           <div>
             <label
@@ -303,9 +228,8 @@ export function DealerLoginForm({
           <button
             type="button"
             onClick={() => {
-              setChallengeId(null);
+              setPhoneFlow(null);
               setOtp('');
-              setPreviewCode(null);
               setError(null);
             }}
             className="min-h-[44px] w-full text-sm font-medium text-slate-600 hover:text-slate-950 transition-colors"
@@ -358,22 +282,12 @@ export function DealerLoginForm({
               <span className="font-semibold text-slate-950">{sentTo}</span>.
               Open the link to continue.
             </p>
-            {previewMagicPath && (
-              <Link
-                href={previewMagicPath}
-                className="h-12 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#C23B22] px-5 text-white text-sm sm:text-base font-semibold hover:bg-[#A8311B] transition whitespace-nowrap"
-              >
-                <span>Open sign-in link</span>
-                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-              </Link>
-            )}
           </div>
 
           <button
             type="button"
             onClick={() => {
               setMagicLinkSent(false);
-              setPreviewMagicPath(null);
               setError(null);
             }}
             className="min-h-[44px] w-full text-sm font-medium text-slate-600 hover:text-slate-950 transition-colors"

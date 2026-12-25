@@ -45,3 +45,28 @@ test('email delivery requires canonical origin, checks status and rejects redire
     process.env = env;
   }
 });
+
+test('Clerk login accepts only a verified primary identifier for the requested channel', async () => {
+  const { verifiedIdentifier } = await import('./clerk-identity');
+  const user = {
+    primaryPhoneNumber: { phoneNumber: '+919822012345', verification: { status: 'verified' } },
+    primaryEmailAddress: { emailAddress: 'Demo@Example.com', verification: { status: 'unverified' } },
+  };
+  const identity = user as Parameters<typeof verifiedIdentifier>[0];
+  assert.equal(verifiedIdentifier(identity, 'phone'), '+919822012345');
+  assert.equal(verifiedIdentifier(identity, 'email'), null);
+  user.primaryPhoneNumber.verification.status = 'unverified';
+  user.primaryEmailAddress.verification.status = 'verified';
+  assert.equal(verifiedIdentifier(identity, 'phone'), null);
+  assert.equal(verifiedIdentifier(identity, 'email'), 'demo@example.com');
+  user.primaryPhoneNumber = { phoneNumber: '+14155550123', verification: { status: 'verified' } };
+  assert.equal(verifiedIdentifier(identity, 'phone'), null);
+});
+
+test('unavailable Indian SMS suggests email only in the dealer portal', async () => {
+  const { loginError } = await import('./clerk-login');
+  const error = new Error('Unsupported country code +91');
+  assert.match(loginError(error, 'dealer'), /Email link/);
+  assert.doesNotMatch(loginError(error, 'buyer'), /email|unsupported/i);
+  assert.equal(loginError(new Error('Invalid OTP'), 'dealer'), 'Invalid OTP');
+});

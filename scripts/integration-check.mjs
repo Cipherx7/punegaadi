@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import sharp from 'sharp';
 import { databaseRateLimiter } from '../lib/rate-limit-store.ts';
+import { createSessionToken } from '../lib/session.ts';
+import { createBuyerSessionToken } from '../lib/buyer-session.ts';
 import { createPool } from '../src/db/index.ts';
 
 const base = process.env.APP_URL;
@@ -13,7 +15,6 @@ const pool = new pg.Pool({ host: process.env.SQL_HOST, port: Number(process.env.
 const suffix = randomUUID().slice(0, 8);
 const dealerIds = [];
 const phones = ['+919999100001', '+919999100002', '+919999100003'];
-const emails = [`review-${suffix}@example.test`];
 const auth = token => ({ authorization: `Bearer ${token}` });
 async function api(path, { method = 'GET', body, headers = {}, status = 200 } = {}) {
   const res = await fetch(base + path, { method, headers: { ...headers, ...(body && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}) },
@@ -21,14 +22,6 @@ async function api(path, { method = 'GET', body, headers = {}, status = 200 } = 
   const data = await res.json();
   assert.equal(res.status, status, `${method} ${path}: ${JSON.stringify(data)}`);
   return { data, res };
-}
-async function login(phone, role) {
-  const { data: challenge } = await api('/api/auth/request', { method: 'POST', body: { phone } });
-  assert.match(challenge.previewCode, /^\d{6}$/);
-  const payload = { challengeId: challenge.challengeId, code: challenge.previewCode, role, name: 'Local Review' };
-  const { data } = await api('/api/auth/verify', { method: 'POST', body: payload });
-  await api('/api/auth/verify', { method: 'POST', body: payload, status: 400 });
-  return data.token;
 }
 async function upload(token, path, mime = 'image/jpeg') {
   const image = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#246' } }).jpeg().toBuffer();
@@ -45,9 +38,11 @@ try {
   assert.ok(limits.filter(x => !x.allowed).every(x => x.retryAfterSeconds > 0));
   console.log('PASS shared atomic rate limit across independent callers');
 
-  const dealerToken = await login(phones[0], 'dealer');
-  const otherToken = await login(phones[1], 'dealer');
-  const buyerToken = await login(phones[2], 'buyer');
+  await api('/api/auth/verify', { method: 'POST', body: { code: '000000', role: 'dealer' }, status: 401 });
+  // Exercise downstream authorization without creating users in the linked Clerk instance.
+  const [dealerToken, otherToken] = phones.slice(0, 2).map(identifier =>
+    createSessionToken({ userId: `phone:${identifier}`, channel: 'phone', identifier }));
+  const buyerToken = createBuyerSessionToken({ phone: phones[2], name: 'Local Review' });
   await api('/api/auth/me', { headers: auth(buyerToken) });
   await api('/api/dealer/cars', { status: 401 });
   await api('/api/dealer/cars', { headers: auth(buyerToken), status: 401 });
@@ -59,7 +54,7 @@ try {
     } });
     dealerIds.push(data.dealer.id);
   }
-  console.log('PASS buyer/dealer OTP login, replay rejection, onboarding and role isolation');
+  console.log('PASS missing Clerk proof rejection, onboarding and role isolation');
 
   const photo = await upload(dealerToken, '/api/dealer/photos/upload');
   assert.equal((await fetch(base + photo.url)).status, 404);
@@ -120,25 +115,21 @@ try {
   await api(`/api/dealer/cars/${draft.id}`, { method: 'DELETE', headers: auth(dealerToken) });
   console.log('PASS sold photo withdrawal and listing deletion');
 
-  const email = (await api('/api/dealer/auth/request', { method: 'POST', body: { channel: 'email', email: emails[0] } })).data;
-  assert.match(email.previewMagicPath, /^\/api\/dealer\/auth\/magic/);
-  assert.equal((await fetch(base + email.previewMagicPath, { redirect: 'manual' })).status, 307);
-  console.log('PASS local email magic-link login');
   await pool.query('REVOKE SELECT ON cars, rate_limit_buckets FROM punegaadi_app');
   try {
     await api('/api/inventory', { status: 503 });
-    await api('/api/auth/request', { method: 'POST', body: { phone: phones[0] }, status: 500 });
+    await api('/api/auth/verify', { method: 'POST', body: {}, status: 500 });
   } finally {
     await pool.query('GRANT SELECT ON cars, rate_limit_buckets TO punegaadi_app');
   }
   await api('/api/inventory');
   console.log('PASS unavailable database tables return errors; rate limiting fails closed; inventory recovers');
-  console.log('All local integration checks passed. External SMS/email delivery, Maps and vehicle providers need real credentials.');
+  console.log('All local integration checks passed. Live Clerk authentication, Maps and vehicle providers need real credentials.');
 } finally {
   await pool.query('ALTER TABLE car_photos DROP CONSTRAINT IF EXISTS integration_photo_failure');
   await pool.query('DELETE FROM dealers WHERE id = ANY($1::uuid[])', [dealerIds]);
   await pool.query('DELETE FROM phone_accounts WHERE phone = ANY($1::text[])', [phones]);
-  await pool.query('DELETE FROM auth_challenges WHERE identifier = ANY($1::text[])', [[...phones, ...emails, '+919999900000']]);
+  await pool.query('DELETE FROM auth_challenges WHERE identifier = ANY($1::text[])', [[...phones, '+919999900000']]);
   await pool.query('DELETE FROM rate_limit_buckets WHERE key LIKE $1', [`integration-${suffix}:%`]);
   await pool.end();
   await createPool().end();

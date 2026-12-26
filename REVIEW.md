@@ -43,7 +43,7 @@ npm run dev -- --hostname 127.0.0.1
 
 Stop the database with `npm run db:stop`. The workspace-local binaries/data persist, but processes may stop when the execution environment resets.
 
-For an existing deployment, apply `supabase/migrations/0003_rate_limits.sql` and `supabase/migrations/0004_onboarding_drafts.sql` before deploying this code. Use a server-only database role with access to both RLS-protected tables. Keep browser roles restricted. Set `APP_URL`, live delivery webhooks and `SESSION_SECRET`. Set `TRUSTED_CLIENT_IP_HEADER` only behind an ingress that overwrites the header and blocks direct app access. Existing long-lived photo caches from the old version need purging at the CDN/image cache on deployment; already downloaded copies cannot be recalled.
+For an existing deployment, apply `supabase/legacy/0003_rate_limits.sql` and `supabase/legacy/0004_onboarding_drafts.sql` before deploying this code. Use a server-only database role with access to both RLS-protected tables. Keep browser roles restricted. Set `APP_URL`, live delivery webhooks and `SESSION_SECRET`. Set `TRUSTED_CLIENT_IP_HEADER` only behind an ingress that overwrites the header and blocks direct app access. Existing long-lived photo caches from the old version need purging at the CDN/image cache on deployment; already downloaded copies cannot be recalled.
 
 For a fresh local schema, `npm run db:push` reads `.env.local`. The current local schema and both migrations are already applied. Do not overwrite the existing `.env.local` with the example.
 
@@ -70,3 +70,9 @@ npm audit
 ## Scope still requiring real service configuration
 
 Live SMS/email delivery, Google Maps, Firebase sign-in, Gemini plate scanning and the vehicle-data provider cannot be end-to-end verified without their service credentials. Local OTP/magic-link previews and mocked email-delivery success/failure checks were used; no real messages were sent. This verification covers the main local app flows and the identified security findings, not every possible application vulnerability.
+
+## Supabase deployment
+
+For a fresh project use the current baseline under `supabase/migrations`. The archived partial schemas under `supabase/legacy` are for historical reference only. For an existing current Drizzle database, allow remote objects with `ALTER TABLE photo_blobs ALTER COLUMN data_base64 DROP NOT NULL` instead of recreating the schema.
+
+Set a unique login password for the dedicated `punegaadi_app` role through a secure administrative connection. Use its pooled PostgreSQL URL as `DATABASE_URL` with `?sslmode=verify-full&sslrootcert=src/db/supabase-ca.crt`. The [Supabase root certificate](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) expires in April 2031. Keep server credentials out of client variables. Create the private `punegaadi-photos` Storage bucket for JPEG and WebP files up to 1,500,000 bytes. Set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` on the server. An existing photo with inline data remains readable. New Storage objects use the photo UUID as their key.

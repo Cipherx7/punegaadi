@@ -1,3 +1,4 @@
+import { readPhoto } from '@/lib/photo-storage';
 import { eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import sharp from 'sharp';
@@ -95,7 +96,7 @@ export async function GET(
           .where(eq(photoBlobs.id, localMatch[1]))
           .limit(1);
         if (blob) {
-          sourceBuffer = Buffer.from(blob.dataBase64, 'base64');
+          sourceBuffer = await readPhoto(localMatch[1], blob.dataBase64).catch(() => null);
         }
       }
     }

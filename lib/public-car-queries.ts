@@ -256,6 +256,7 @@ export async function getPublicCarBySlug(
 
       await Promise.all(
         blobRows.map(async (b) => {
+          if (b.dataBase64 === null) return; // Avoid downloading originals just for placeholders.
           try {
             const tiny = await sharp(Buffer.from(b.dataBase64, 'base64'))
               .rotate()

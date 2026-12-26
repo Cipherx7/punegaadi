@@ -1,0 +1,5 @@
+.local
+.env*
+.clerk
+supabase/.temp
+.next-dev

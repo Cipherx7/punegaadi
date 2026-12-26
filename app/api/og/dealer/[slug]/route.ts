@@ -1,3 +1,4 @@
+import { readPhoto } from '@/lib/photo-storage';
 import { inArray } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import sharp, { type Sharp } from 'sharp';
@@ -121,8 +122,9 @@ export async function GET(
       const mapById = new Map(rows.map((r) => [r.id, r.dataBase64]));
       for (const id of blobIds) {
         const b64 = mapById.get(id);
-        if (b64) {
-          decodedBuffers.push(Buffer.from(b64, 'base64'));
+        if (b64 !== undefined) {
+          const image = await readPhoto(id, b64).catch(() => null);
+          if (image) decodedBuffers.push(image);
         }
       }
     }

@@ -1,3 +1,4 @@
+import { savePhoto } from '@/lib/photo-storage';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/src/db/index.ts';
 import { photoBlobs } from '@/src/db/schema.ts';
@@ -72,22 +73,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const [stored] = await db
-      .insert(photoBlobs)
-      .values({
+    const id = crypto.randomUUID();
+    await savePhoto(id, buffer, detectedMime, async dataBase64 => {
+      await db.insert(photoBlobs).values({
+        id,
         dealerId: dealer.id,
         mimeType: detectedMime,
-        dataBase64: buffer.toString('base64'),
+        dataBase64,
         sizeBytes: buffer.length,
-      })
-      .returning({ id: photoBlobs.id, sizeBytes: photoBlobs.sizeBytes });
+      });
+    });
 
     return NextResponse.json(
       {
         ok: true,
-        id: stored.id,
-        url: `/api/photos/${stored.id}`,
-        sizeBytes: stored.sizeBytes,
+        id,
+        url: `/api/photos/${id}`,
+        sizeBytes: buffer.length,
       },
       { status: 201 }
     );

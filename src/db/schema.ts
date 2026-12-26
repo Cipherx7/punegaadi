@@ -347,7 +347,7 @@ export const photoBlobs = pgTable(
       .notNull()
       .references(() => dealers.id, { onDelete: 'cascade' }),
     mimeType: text('mime_type').notNull(),
-    dataBase64: text('data_base64').notNull(),
+    dataBase64: text('data_base64'),
     sizeBytes: integer('size_bytes').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()

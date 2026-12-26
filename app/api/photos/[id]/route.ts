@@ -1,3 +1,4 @@
+import { readPhoto } from '@/lib/photo-storage';
 import { and, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/src/db/index.ts';
@@ -46,7 +47,7 @@ export async function GET(
       if (session?.userId !== blob.userId) return new NextResponse('Not found', { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
     }
 
-    const bytes = Buffer.from(blob.dataBase64, 'base64');
+    const bytes = await readPhoto(id, blob.dataBase64);
     return new NextResponse(bytes, {
       status: 200,
       headers: {

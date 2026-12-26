@@ -33,6 +33,7 @@ export default function createNextConfig(phase: string): NextConfig {
       ],
     },
     output: 'standalone',
+    outputFileTracingIncludes: { '/*': ['./src/db/supabase-ca.crt'] },
     transpilePackages: ['motion'],
     experimental: {
       webpackMemoryOptimizations: true,

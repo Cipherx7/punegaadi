@@ -10,3 +10,6 @@ coverage/
 .local/
 
 .clerk/
+
+supabase/.temp/
+.vercel/

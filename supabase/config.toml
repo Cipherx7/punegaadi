@@ -1,0 +1,3 @@
+[functions.dealer-photos]
+# The function checks the server's x-photo-token before every operation.
+verify_jwt = false

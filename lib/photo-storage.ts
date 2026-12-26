@@ -1,13 +1,10 @@
-const bucket = 'punegaadi-photos';
-
 async function photoObject(id: string, method: 'GET' | 'POST' | 'DELETE', file?: Blob) {
   const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY;
+  const key = process.env.PHOTO_STORAGE_TOKEN;
   if (!url || !key) throw new Error('Supabase Storage is not configured');
-  const path = method === 'GET' ? 'authenticated/' : '';
-  const response = await fetch(`${url.replace(/\/$/, '')}/storage/v1/object/${path}${bucket}/${id}`, {
+  const response = await fetch(`${url.replace(/\/$/, '')}/functions/v1/dealer-photos/${id}`, {
     method,
-    headers: { apikey: key, ...(key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}) },
+    headers: { 'x-photo-token': key },
     body: file,
     cache: 'no-store',
     redirect: 'error',
@@ -25,7 +22,7 @@ export async function readPhoto(id: string, dataBase64: string | null) {
 
 export async function savePhoto(id: string, bytes: Buffer, mimeType: string,
   insert: (dataBase64: string | null) => Promise<void>) {
-  if (!process.env.VERCEL && !process.env.SUPABASE_URL && !process.env.SUPABASE_SECRET_KEY) {
+  if (!process.env.VERCEL && !process.env.SUPABASE_URL && !process.env.PHOTO_STORAGE_TOKEN) {
     return insert(bytes.toString('base64'));
   }
   await photoObject(id, 'POST', new Blob([new Uint8Array(bytes)], { type: mimeType }));
